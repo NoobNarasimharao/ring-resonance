@@ -106,7 +106,6 @@ export function landing(canvas:HTMLCanvasElement,reduced:boolean) {
   const resize=new ResizeObserver(()=>{
     cancelAnimationFrame(id)
     w=canvas.clientWidth;h=canvas.clientHeight
-    r=parseFloat(getComputedStyle(canvas).width)*.5
     r=Math.min(w*.435,h*.325,310)
     const ratio=Math.min(2,devicePixelRatio,Math.sqrt(6500000/(w*h)))
     sheet.width=canvas.width=w*ratio;sheet.height=canvas.height=h*ratio
