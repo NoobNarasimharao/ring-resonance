@@ -1,15 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cutoff } from '../src/audio/ProgressiveFilter'
+import { palette } from '../src/audio/Artwork'
 import { peaks } from '../src/audio/WaveformGenerator'
-import { defaults, segment } from '../src/types'
+import { defaults as packedDefaults, segment } from '../src/types'
 import { Ball } from '../src/physics/Ball'
 import { Ring } from '../src/physics/Ring'
-import { wall, collide } from '../src/physics/CollisionDetector'
-import { PhysicsEngine, progress, STEP } from '../src/physics/PhysicsEngine'
+import { collide } from '../src/physics/CollisionDetector'
+import { PhysicsEngine, motionGain, angleDiff, OUTER, STEP } from '../src/physics/PhysicsEngine'
 import { ParticleSystem } from '../src/rendering/ParticleSystem'
-const energy = { level: 0.55, mid: 0.5, high: 0.42, bass: 0.8, peak: 0.3 }
 
+const defaults = { ...packedDefaults, rings: 7 }
 test('30, 35, 40, short clips and end constraints', () => {
   for (const length of [30, 35, 40])
     assert.deepEqual(segment(120, 118, length), { start: 120 - length, length })
@@ -30,73 +30,85 @@ test('waveform includes the last channel and last sample', () => {
     [0.5, 0, 1],
   )
 })
-test('five lowpass anchors and geometric interpolation', () => {
+test('dominant and contrasting image colors use opaque samples', () => {
   assert.deepEqual(
-    [0, 0.25, 0.5, 0.75, 1].map((t) => cutoff(t, 24000)),
-    [220, 800, 2500, 8000, 24000],
+    palette(new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 255, 255, 0, 0])),
+    ['#ff0000', '#0000ff'],
   )
-  assert.ok(Math.abs(cutoff(0.375, 24000) - Math.sqrt(800 * 2500)) < 0.001)
 })
-test('arc reflection, open gap, round tip and core collision', () => {
-  const r = new Ring(0, 4),
-    b = new Ball()
-  r.angle = 0
-  b.x = 180
-  b.y = 0
+test('empty center, open gap, capped tip and solid arc reflection', () => {
+  const b = new Ball(),
+    r = new Ring(184, 6, 0, 0)
+  assert.equal(Math.hypot(b.x, b.y), 0)
+  b.x = 181
   b.vy = 0
   assert.equal(collide(b, r, 1, 0), false)
   r.angle = 0.52
-  assert.equal(collide(b, r, 1, 0.5), true)
+  assert.equal(collide(b, r, 1, 0.4), true)
   assert.ok(b.vx < 0)
+  r.angle = Math.PI
   b.x = 180
   b.vx = 200
-  r.angle = Math.PI
   assert.equal(collide(b, r, 1, 0), true)
   assert.equal(b.vx, -200)
-  b.x = 141
-  assert.equal(wall(b, 137), true)
-  assert.equal(b.vx, 200)
 })
-test('high speed is subdivided, cannot pass through a solid arc', () => {
-  const world = new PhysicsEngine(() => {})
-  const s = { ...defaults, speed: 24 }
-  world.advance(0, s, energy, 0)
-  world.rings[0].angle = Math.PI
-  world.impulse(900, 0)
-  world.advance(STEP, s, energy, 0.5)
-  assert.ok(world.hits > 0)
-  assert.equal(world.passes, 0)
-  assert.ok(Math.hypot(world.ball.x, world.ball.y) < 184)
+test('fast approach to a solid arc cannot tunnel', () => {
+  const s = { ...defaults, speed: 32 }
+  const w = new PhysicsEngine(s, 30, undefined, 0)
+  w.ball.x = w.rings[0].radius - 22
+  w.rings[0].angle = Math.PI
+  w.advance(STEP, s)
+  assert.ok(w.hits > 0)
+  assert.ok(w.radial < w.rings[0].radius)
+  assert.equal(w.cleared, 0)
 })
-test('gap passage credited once, then sustained collisions stay bounded', () => {
-  let count = 0
-  const world = new PhysicsEngine((k) => {
-    if (k === 'pass') count++
-  })
-  world.advance(0.1, { ...defaults, speed: 1.5 }, energy, 0)
-  assert.equal(count, 1)
-  for (let i = 0; i < 4800; i++) {
-    world.advance(STEP, defaults, energy, i / 4800)
-    const d = Math.hypot(world.ball.x, world.ball.y)
-    assert.ok(d >= world.core + world.ball.radius - 0.001 && d <= 451.001)
+test('gain follows radius, collision suppression, release, and final full volume', () => {
+  const gain = (x: number, p = 0, i = 0) => motionGain(x, p, i, 7, defaults)
+  assert.equal(gain(0), defaults.startVolume)
+  assert.ok(gain(260) > gain(240))
+  assert.ok(gain(260, 0.7) < gain(260, 0.3))
+  for (let i = 1; i <= 7; i++) {
+    const r = OUTER - (7 - i) * defaults.spacing
+    assert.ok(gain(r, 0.02, i) > gain(r, 0.45, i - 1))
   }
-  assert.ok(world.passes > 1)
-  assert.equal(count, world.passes)
+  assert.equal(gain(OUTER, 0.9, 7), 1)
 })
-test('time and event progress is monotone, clear before zero, reaches zero even without passes', () => {
-  for (const duration of [1, 30, 35, 40]) {
-    let prev = 2000
-    for (let i = 0; i <= 1000; i++) {
-      const p = progress((duration * i) / 1000, duration, Math.floor(i / 120), Math.floor(i / 13), 2000)
-      assert.ok(p.counter <= prev && p.counter >= 0)
-      prev = p.counter
+test('a real collision lowers gain, pressure recovers and pausing advances nothing', () => {
+  const w = new PhysicsEngine(defaults, 30, undefined, 0)
+  w.ball.x = w.rings[0].radius - 11
+  w.rings[0].angle = Math.PI
+  w.advance(STEP, defaults)
+  const pressure = w.pressure
+  assert.ok(pressure > 0.3)
+  const gain = w.gain
+  w.advance(STEP, defaults)
+  assert.equal(w.gain, gain)
+  w.advance(0.18, defaults)
+  assert.ok(w.pressure < pressure)
+  assert.equal(w.cleared, 0)
+})
+test('escape is ordered, only through a gap, and the cleared frontier is respected', () => {
+  for (const duration of [30, 35, 40]) {
+    for (let run = 0; run < 12; run++) {
+      const w = new PhysicsEngine(defaults, duration, undefined, run / 12)
+      let escaped = 0
+      for (let tick = 1; tick <= duration * 120; tick++) {
+        w.advance(tick * STEP, defaults, 0.35)
+        if (w.cleared > escaped) {
+          assert.equal(w.cleared, escaped + 1)
+          const r = w.rings[escaped++]
+          assert.ok(
+            Math.abs(angleDiff(Math.atan2(w.ball.y, w.ball.x) - r.angle)) <
+              (defaults.gap * Math.PI) / 360,
+          )
+          assert.ok(w.radial >= r.radius + w.ball.radius + r.thickness / 2)
+        }
+        if (w.cleared) assert.ok(w.radial >= w.rings[w.cleared - 1].radius)
+      }
+      assert.equal(w.gain, 1)
+      assert.equal(escaped, defaults.rings)
+      assert.ok(w.lastEscape / duration >= 0.85 && w.lastEscape / duration <= 0.9)
     }
-    assert.equal(prev, 0)
-    assert.equal(progress(duration * 0.92, duration, 0, 0, 2000).clarity, 1)
-    assert.equal(progress(duration, duration, 0, 0, 2000).counter, 0)
-    assert.ok(
-      progress(1, duration + 2, 1, 0, 2000).counter < progress(1, duration + 2, 0, 0, 2000).counter,
-    )
   }
 })
 test('particle pool bounds allocations even for large bursts', () => {
@@ -106,4 +118,38 @@ test('particle pool bounds allocations even for large bursts', () => {
   assert.equal(p.pool.length, 1600)
   assert.equal(p.pool[0], first)
   assert.ok(p.pool.every((x) => x.life > 0))
+})
+test('all 2,000 packed rings touch and every escape has geometric clearance', () => {
+  const s = packedDefaults
+  for (const duration of [30, 35, 40]) {
+    let escapes = 0
+    const w = new PhysicsEngine(
+      s,
+      duration,
+      (k) => {
+        if (k === 'hit') return
+        const r = w.rings[escapes++]
+        const a = angleDiff(Math.atan2(w.ball.y, w.ball.x) - r.angle)
+        assert.ok(Math.abs(a) < (s.gap * Math.PI) / 360)
+        assert.ok(w.radial >= r.radius + w.ball.radius + r.thickness / 2 - 1e-7)
+      },
+      0.41,
+    )
+    assert.equal(w.rings.length, 2000)
+    for (let i = 1; i < s.rings; i++) {
+      const ring = w.rings[i],
+        previous = w.rings[i - 1]
+      assert.ok(
+        Math.abs(ring.radius - previous.radius - (previous.thickness + ring.thickness) / 2) < 1e-9,
+      )
+    }
+    for (let i = 0; i <= duration * 60; i++) {
+      w.advance(i / 60, s, 0.32 + 0.28 * Math.sin(i * 0.12))
+      if (w.cleared) assert.ok(w.radial > w.rings[w.cleared - 1].radius)
+    }
+    assert.equal(escapes, 2000)
+    assert.ok(w.hits > 0)
+    assert.equal(w.gain, 1)
+    assert.ok(w.lastEscape / duration > 0.85 && w.lastEscape / duration < 0.9)
+  }
 })

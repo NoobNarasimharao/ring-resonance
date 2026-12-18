@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { tone } from './synthetic'
+import { tone, tagged, artwork } from './synthetic'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const click = (page: Page, name: string) => button(page, name).click()
@@ -28,8 +28,11 @@ test('file picker, waveform, clip bounds, preview, fullscreen, pause and privacy
   await shot(page, 'welcome')
   const picker = page.waitForEvent('filechooser')
   await click(page, 'Select Song')
-  await (await picker).setFiles(tone(94))
-  await expect(page.getByText('Violet Skies.wav')).toBeVisible()
+  await (await picker).setFiles(tagged(94, await artwork(page)))
+  await expect(page.getByRole('heading', { name: 'Violet Skies' })).toBeVisible()
+  await expect(page.getByText('Nova Arc')).toBeVisible()
+  await expect(page.getByText(/Afterglow/)).toBeVisible()
+  await expect(page.getByLabel('Song artwork')).toBeVisible()
   const slider = page.getByLabel('Clip duration')
   await expect(slider).toHaveValue('30')
   await slider.press('End')
@@ -49,19 +52,19 @@ test('file picker, waveform, clip bounds, preview, fullscreen, pause and privacy
   await expect(page.locator('.transport span')).toHaveText(paused)
   await shot(page, 'editor')
   await click(page, 'Play preview')
-  await click(page, 'Start Experience')
+  await click(page, 'Start Visualization')
   const canvas = page.locator('.visual canvas')
-  await expect(canvas).toHaveAttribute('data-counter', /\d+/)
+  await expect(canvas).toHaveAttribute('data-remaining', /\d+/)
   await click(page, 'Fullscreen')
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
   await click(page, 'Exit fullscreen')
-  await page.waitForTimeout(850)
+  await page.waitForTimeout(500)
   await shot(page, 'simulation')
   await click(page, 'Pause')
-  const n = Number(await canvas.getAttribute('data-counter'))
-  expect(n).toBeLessThan(2000)
+  const n = Number(await canvas.getAttribute('data-remaining'))
+  expect(n).toBeLessThanOrEqual(2000)
   await page.waitForTimeout(350)
-  expect(Number(await canvas.getAttribute('data-counter'))).toBe(n)
+  expect(Number(await canvas.getAttribute('data-remaining'))).toBe(n)
   await click(page, 'Play')
   await click(page, 'Hide controls')
   await canvas.click()
@@ -73,13 +76,16 @@ test('file picker, waveform, clip bounds, preview, fullscreen, pause and privacy
 test('mobile drag/drop, invalid file, settings, short loop, finale and replay', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const verify = await monitor(page)
-  await page.locator('input[type=file]').setInputFiles({ ...tone(1), buffer: Buffer.from('invalid') })
+  await page
+    .locator('input[accept^=audio]')
+    .setInputFiles({ ...tone(1), buffer: Buffer.from('invalid') })
   await expect(page.getByRole('alert')).toBeVisible()
   await click(page, 'Dismiss')
   await click(page, 'Settings')
-  await page.getByLabel('Muffled intro').uncheck()
-  await click(page, 'Reset to Reference Style')
-  await expect(page.getByLabel('Muffled intro')).toBeChecked()
+  await expect(page.getByRole('slider', { name: 'Number of rings' })).toHaveValue('2000')
+  await page.getByLabel('Textured rings').check()
+  await click(page, 'Reset to Defaults')
+  await expect(page.getByLabel('Textured rings')).not.toBeChecked()
   await click(page, 'Close settings')
   await page.evaluate((base64) => {
     const d = new DataTransfer()
@@ -98,9 +104,11 @@ test('mobile drag/drop, invalid file, settings, short loop, finale and replay', 
   await click(page, 'Play preview')
   await page.waitForTimeout(2400)
   await expect(button(page, 'Pause preview')).toBeVisible()
-  await click(page, 'Start Experience')
-  await expect(page.locator('.visual canvas')).toHaveAttribute('data-counter', '0')
-  await page.waitForTimeout(230)
+  await click(page, 'Start Visualization')
+  await page.waitForFunction(
+    () => document.querySelector('canvas[data-remaining]')?.getAttribute('data-remaining') === '0',
+  )
+  await page.waitForTimeout(40)
   await shot(page, 'burst')
   await click(page, 'Replay')
   await click(page, 'Change Segment')
@@ -117,7 +125,7 @@ test('loading state and pointer editing of both boundaries and the window', asyn
     }
   })
   const verify = await monitor(page)
-  await page.locator('input[type=file]').setInputFiles(tone(96))
+  await page.locator('input[accept^=audio]').setInputFiles(tone(96))
   await expect(page.getByText('Reading audio locally')).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('allow-read')))
   await expect(page.locator('.window')).toBeVisible()
@@ -138,45 +146,68 @@ test('loading state and pointer editing of both boundaries and the window', asyn
   await expect(page.locator('.times')).toHaveText('0:00.0 – 0:30.0')
   await verify()
 })
-test('30-second clip ends on the Web Audio clock with the full-band dry path', async ({ page }) => {
+test('embedded cover, custom artwork, restore and all background modes stay local', async ({ page }) => {
+  const verify = await monitor(page)
+  await page.locator('input[accept^=audio]').setInputFiles(tagged(45, await artwork(page)))
+  await expect(page.getByLabel('Song artwork')).toBeVisible()
+  const pixel = () =>
+    page
+      .locator('.ambient')
+      .evaluate((el) =>
+        Array.from((el as HTMLCanvasElement).getContext('2d')!.getImageData(150, 200, 1, 1).data),
+      )
+  const original = await pixel()
+  await page
+    .getByLabel('Custom artwork')
+    .setInputFiles({ name: 'custom.png', mimeType: 'image/png', buffer: await artwork(page, true) })
+  await expect.poll(pixel).not.toEqual(original)
+  await click(page, 'Restore original artwork')
+  await expect.poll(pixel).toEqual(original)
+  await page.getByLabel('Background mode').selectOption('Artwork Blur')
+  await expect.poll(pixel).not.toEqual(original)
+  await page.getByLabel('Background mode').selectOption('Solid Gradient')
+  await expect(page.getByLabel('Primary color')).toBeVisible()
+  await click(page, 'Change Song')
+  await page.locator('input[accept^=audio]').setInputFiles(tone(30))
+  await expect(page.getByRole('heading', { name: 'Violet Skies.wav' })).toBeVisible()
+  await expect(page.getByLabel('Song artwork')).toHaveCount(0)
+  await verify()
+})
+test('30-second source is bounded and physical gain reaches unity before it ends', async ({ page }) => {
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start
-    const audit: {
-      duration?: number
-      offset?: number
-      node?: AudioBufferSourceNode
-      filter?: BiquadFilterNode
-    } = {}
-    Object.assign(window, { audit })
+    const a: { nodes: GainNode[]; offset?: number; duration?: number } = { nodes: [] }
+    Object.assign(window, { audit: a })
     AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
-      Object.assign(audit, { duration, offset, node: this })
+      Object.assign(a, { offset, duration })
       start.call(this, when, offset, duration)
     }
-    const create = AudioContext.prototype.createBiquadFilter
-    AudioContext.prototype.createBiquadFilter = function () {
-      return (audit.filter = create.call(this))
+    const make = AudioContext.prototype.createGain
+    AudioContext.prototype.createGain = function () {
+      const g = make.call(this)
+      a.nodes.push(g)
+      return g
     }
   })
   const verify = await monitor(page)
-  await page.locator('input[type=file]').setInputFiles(tone(75))
+  await page.locator('input[accept^=audio]').setInputFiles(tagged(75, await artwork(page)))
   await click(page, 'Next segment')
-  await click(page, 'Start Experience')
+  await click(page, 'Start Visualization')
   const read = () =>
     page.evaluate(() => {
-      const a = (
-        window as unknown as { audit: { duration: number; offset: number; filter: BiquadFilterNode } }
-      ).audit
-      return [a.offset, a.duration, a.filter.frequency.value]
+      const a = (window as unknown as { audit: { offset: number; duration: number; nodes: GainNode[] } })
+        .audit
+      return [a.offset, a.duration, a.nodes[1].gain.value, a.nodes[0].gain.value]
     })
-  const [start, length, hz] = await read()
+  const [start, length, gain, master] = await read()
   expect([start, length]).toEqual([30, 30])
-  expect(hz).toBeLessThan(500)
-  await page.waitForTimeout(15000)
-  const mid = (await read())[2]
-  expect(mid).toBeGreaterThan(1000)
-  expect(mid).toBeLessThan(15000)
-  await expect(page.locator('.visual canvas')).toHaveAttribute('data-counter', '0', { timeout: 19000 })
-  expect((await read())[2]).toBeGreaterThan(18000)
+  expect(gain).toBeLessThan(0.6)
+  expect(master).toBeCloseTo(0.72)
+  await expect(page.locator('.visual canvas')).toHaveAttribute('data-remaining', '0', { timeout: 30000 })
+  await expect.poll(async () => (await read())[2]).toBeCloseTo(1, 3)
+  await page.waitForTimeout(710)
+  await shot(page, 'release')
+  await expect(button(page, 'Pause')).toBeVisible()
   await expect(button(page, 'Replay')).toBeVisible()
   await verify()
 })

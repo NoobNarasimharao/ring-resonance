@@ -1,4 +1,4 @@
-name: Deploy Ring Resonance
+name: Deploy Ring Escape
 on:
   push:
     branches: [main]
