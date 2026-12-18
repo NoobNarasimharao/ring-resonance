@@ -19,32 +19,27 @@ export function drawPacked(
   const half = (s.gap * Math.PI) / 360
   const inner = first.radius - field.pitch / 2,
     outer = last.radius + field.pitch / 2
-  const stride = Math.max(1, Math.floor(1.3 / field.pitch))
-  const edge = (start: number, end: number, step: number, side: number) => {
-    for (let i = start; step > 0 ? i <= end : i >= end; i += step) {
-      const ring = rings[i]
-      field.orient(ring)
-      const a = ring.angle + side * half
-      const from = ring.radius - (Math.sign(step) * field.pitch) / 2
-      const to = ring.radius + (Math.sign(step) * field.pitch) / 2
-      c.lineTo(Math.cos(a) * from, Math.sin(a) * from)
-      if (stride === 1) c.lineTo(Math.cos(a) * to, Math.sin(a) * to)
-    }
-  }
-  field.orient(first)
-  field.orient(last)
   c.save()
   c.beginPath()
-  c.arc(0, 0, inner, first.angle + half, first.angle + TAU - half)
-  edge(w.cleared, rings.length - 1, stride, -1)
-  c.arc(0, 0, outer, last.angle - half, last.angle + half - TAU, true)
-  edge(rings.length - 1, w.cleared, -stride, 1)
-  c.closePath()
+  // Each band has a different gap. Build its two circular edges directly
+  // so a change in angle never draws a chord through the playable center.
+  for (let i = first.band; i < field.bands.length; i++) {
+    const band = field.bands[i]
+    const next = field.bands[i + 1]
+    const inside = i === first.band ? inner : band.radius - field.pitch / 2
+    const outside = next ? next.radius - field.pitch / 2 + 0.35 : outer
+    const start = band.angle + half,
+      end = band.angle + TAU - half
+    c.moveTo(inside * Math.cos(start), inside * Math.sin(start))
+    c.arc(0, 0, inside, start, end)
+    c.arc(0, 0, outside, end, start, true)
+    c.closePath()
+  }
   c.fillStyle = '#070411'
   c.fill()
   const hit = Math.exp(-Math.max(0, elapsed - w.lastHit) * 8)
   c.save()
-  c.lineWidth = 2 + e.level * 1.5
+  c.lineWidth = 1.2 + e.level * 0.9
   c.strokeStyle = s.neon
   c.shadowColor = s.neon
   c.shadowBlur = s.quality === 'Low' ? 0 : 10
@@ -102,7 +97,7 @@ export function drawPacked(
   c.globalAlpha = 1
   circle(c, 0, 0, inner)
   c.lineWidth = 4 + hit * 6 + e.bass * 3
-  c.strokeStyle = '#fcf5ff'
+  c.strokeStyle = hit > 0.34 ? '#ff365d' : '#fcf5ff'
   c.stroke()
   c.restore()
 }

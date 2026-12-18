@@ -171,7 +171,7 @@ export class CanvasRenderer {
       c.fillText(this.title, 0, art ? 195 : 0, 740)
     } else if (s.overlay !== 'None') {
       c.scale(small, small)
-      c.globalAlpha = clamp((world.radial - 16) / 70, s.overlay === 'Artwork' ? 0.16 : 0.55, 0.94)
+      c.globalAlpha = clamp((world.radial - 45) / 85, s.overlay === 'Artwork' ? 0.16 : 0.34, 0.94)
       if (s.overlay === 'Artwork' && art) {
         circle(c, 0, 0, 57)
         if (s.border) {

@@ -87,11 +87,13 @@ test('a real collision lowers gain, pressure recovers and pausing advances nothi
   assert.ok(w.pressure < pressure)
   assert.equal(w.cleared, 0)
 })
-test('escape is ordered, only through a gap, and the cleared frontier is respected', () => {
+test('escape is ordered, only through a gap, and cleared rings stay gone on inward flights', () => {
   for (const duration of [30, 35, 40]) {
     for (let run = 0; run < 12; run++) {
       const w = new PhysicsEngine(defaults, duration, undefined, run / 12)
-      let escaped = 0
+      let escaped = 0,
+        returns = 0,
+        last = 0
       for (let tick = 1; tick <= duration * 120; tick++) {
         w.advance(tick * STEP, defaults, 0.35)
         if (w.cleared > escaped) {
@@ -103,8 +105,13 @@ test('escape is ordered, only through a gap, and the cleared frontier is respect
           )
           assert.ok(w.radial >= r.radius + w.ball.radius + r.thickness / 2)
         }
-        if (w.cleared) assert.ok(w.radial >= w.rings[w.cleared - 1].radius)
+        if (escaped > last && w.radial < w.rings[escaped - 1].radius * 0.55) {
+          returns++
+          last = escaped
+        }
+        assert.equal(w.cleared, escaped)
       }
+      assert.ok(returns >= 3)
       assert.equal(w.gain, 1)
       assert.equal(escaped, defaults.rings)
       assert.ok(w.lastEscape / duration >= 0.85 && w.lastEscape / duration <= 0.9)
@@ -122,12 +129,17 @@ test('particle pool bounds allocations even for large bursts', () => {
 test('all 2,000 packed rings touch and every escape has geometric clearance', () => {
   const s = packedDefaults
   for (const duration of [30, 35, 40]) {
-    let escapes = 0
+    let escapes = 0,
+      deepReturns = 0,
+      retreating = false
     const w = new PhysicsEngine(
       s,
       duration,
       (k) => {
-        if (k === 'hit') return
+        if (k === 'hit') {
+          retreating = w.cleared > 0
+          return
+        }
         const r = w.rings[escapes++]
         const a = angleDiff(Math.atan2(w.ball.y, w.ball.x) - r.angle)
         assert.ok(Math.abs(a) < (s.gap * Math.PI) / 360)
@@ -145,11 +157,38 @@ test('all 2,000 packed rings touch and every escape has geometric clearance', ()
     }
     for (let i = 0; i <= duration * 60; i++) {
       w.advance(i / 60, s, 0.32 + 0.28 * Math.sin(i * 0.12))
-      if (w.cleared) assert.ok(w.radial > w.rings[w.cleared - 1].radius)
+      if (retreating && w.radial < w.rings[w.cleared - 1].radius * 0.55) {
+        deepReturns++
+        retreating = false
+      }
+      assert.equal(w.cleared, escapes)
     }
+    assert.ok(deepReturns >= 10)
     assert.equal(escapes, 2000)
     assert.ok(w.hits > 0)
     assert.equal(w.gain, 1)
     assert.ok(w.lastEscape / duration > 0.85 && w.lastEscape / duration < 0.9)
+  }
+})
+test('fast and narrow packed openings allow rebounds without overlapping tip impulses', () => {
+  for (const [rings, speed, seed] of [
+    [2000, 1.6, 12 / 300],
+    [3000, 1, 13 / 24],
+    [40, 1.6, 16 / 300],
+    [10, 0.6, 5 / 300],
+  ]) {
+    const s = { ...packedDefaults, rings, speed, gap: 34 }
+    const w = new PhysicsEngine(s, 30, undefined, seed)
+    let bounces = 0,
+      previous = w.radial
+    for (let tick = 0; tick < 3600 && !w.finished; tick++) {
+      w.advance(tick * STEP, s, 0.3 + 0.25 * Math.sin(tick * 0.008))
+      // A single substep must not launch the ball through the layer stack.
+      assert.ok(Math.abs(w.radial - previous) < 25)
+      if (w.time === w.lastHit && w.ball.x * w.ball.vx + w.ball.y * w.ball.vy < 0) bounces++
+      previous = w.radial
+    }
+    assert.ok(bounces >= 5)
+    assert.equal(w.cleared, rings)
   }
 })

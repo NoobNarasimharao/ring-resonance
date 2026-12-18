@@ -40,9 +40,11 @@ The screenshots show the actual application using an in-memory PCM signal and a 
 
 The ball starts at the origin and can cross the center freely. The physics clock advances in fixed steps against elapsed AudioContext time. Substeps bound relative ball and tip motion. The solver projects onto solid arcs or their moving rounded endpoints and reflects velocity relative to the contact surface.
 
-For 10–3,000 rings, adjacent radial boundaries coincide. Angular velocities vary with radius and time. Neighboring gaps form a moving corridor wide enough for a finite ball. The solver checks every layer within reach of the ball, including adjacent layers that fit inside a single display pixel. An escape requires clearance of the trailing edge through the opening. Each cleared layer permanently leaves the collision set. The renderer fills the combined surface and draws texture at screen resolution to prevent visible seams. For 3–9 rings, the alternate layout uses separate, individually rotating arcs.
+The ball rebounds off the inner face of the next solid ring. Gravity curves each flight, and the moving rim transfers a small amount of tangential momentum when the ball bounces. Cleared layers stay gone, so the ball can travel back across the full center as the playable space grows. The count holds between crossings and drops in bursts as the ball escapes through aligned openings.
 
-Adaptive steering uses remaining distance and time, recent progress, velocity, angular motion and opening width. It aims for the last escape around 88% of the clip. Only measured crossings change the count. A shockwave and particle burst accompany the last escape, followed by the cover and track title until the source ends.
+At 10–3,000 rings, adjacent radial boundaries touch. Neighboring subpixel layers rotate together in bands with staggered openings. The solver checks the closest layer at each moving edge to avoid applying hundreds of collision corrections to one impact. It records each ring's centerline crossing and waits for the trailing edge of the ball to clear before removing that ring. For 3–9 rings each arc rotates separately.
+
+The timing controller estimates where free flight will meet the rim and varies the rotation of upcoming gaps to aim for the last escape around 88% of the clip. Only measured crossings change the count. A shockwave and particle burst accompany the last escape, followed by the cover and track title until the source ends.
 
 ### Audio
 
