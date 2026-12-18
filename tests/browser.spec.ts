@@ -176,10 +176,15 @@ test('embedded cover, custom artwork, restore and all background modes stay loca
 test('30-second source is bounded and physical gain reaches unity before it ends', async ({ page }) => {
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start
-    const a: { nodes: GainNode[]; offset?: number; duration?: number } = { nodes: [] }
+    const a: { nodes: GainNode[]; initial?: number; startedAt?: number } = { nodes: [] }
+    const schedule = AudioParam.prototype.setValueAtTime
+    AudioParam.prototype.setValueAtTime = function (value, time) {
+      if (this === a.nodes[1]?.gain && a.initial === undefined) a.initial = value
+      return schedule.call(this, value, time)
+    }
     Object.assign(window, { audit: a })
     AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
-      Object.assign(a, { offset, duration })
+      Object.assign(a, { offset, duration, startedAt: when })
       start.call(this, when, offset, duration)
     }
     const make = AudioContext.prototype.createGain
@@ -199,6 +204,13 @@ test('30-second source is bounded and physical gain reaches unity before it ends
         .audit
       return [a.offset, a.duration, a.nodes[1].gain.value, a.nodes[0].gain.value]
     })
+  // AudioParam.value may still report its default until the context renders.
+  await page.waitForFunction(() => {
+    const { audit } = window as unknown as { audit: { nodes: GainNode[]; startedAt: number } }
+    return audit.nodes[1].context.currentTime - audit.startedAt >= 0.04
+  }, undefined, { timeout: 3000 })
+  const initial = await page.evaluate(() => (window as unknown as { audit: { initial: number } }).audit.initial)
+  expect(initial).toBeCloseTo(0.12)
   const [start, length, gain, master] = await read()
   expect([start, length]).toEqual([30, 30])
   expect(gain).toBeLessThan(0.6)
