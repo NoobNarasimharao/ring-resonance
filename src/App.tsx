@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {SlidersHorizontal,RotateCcw,X,Music2,Scissors} from 'lucide-react'
 import {AudioEngine,type Track} from './audio/AudioEngine'
+import mark from './mark.svg?inline'
 import {segment,type Settings} from './types'
 import {AudioUploader,Artwork} from './components/AudioUploader'
 import {WaveformSelector} from './components/WaveformSelector'
@@ -58,7 +59,7 @@ export default function App() {
     }}/>
     {screen!=='play' && <Artwork reduced={s.reduced}/>}
       <header style={{display:screen==='play'?'none':undefined}}>
-        <button className="brand" onClick={home} disabled={busy}><img src={import.meta.env.BASE_URL+'mark.svg'} width="36" alt=""/>Ring Resonance</button>
+        <button className="brand" onClick={home} disabled={busy}><img src={mark} width="36" alt=""/>Ring Resonance</button>
         <button className="secondary" onClick={settings}><SlidersHorizontal/>Settings</button>
       </header>
     {screen==='home' && <AudioUploader choose={()=>input.current?.click()} busy={busy} drag={drag}/>}
@@ -80,3 +81,4 @@ export default function App() {
     {error&&<div className="notice" role="alert">{error}<button className="icon" onClick={()=>setError('')} aria-label="Dismiss"><X/></button></div>}
   </div>
 }
+
