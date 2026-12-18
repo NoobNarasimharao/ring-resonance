@@ -134,6 +134,7 @@ export function landing(canvas: HTMLCanvasElement, reduced: boolean) {
     cancelAnimationFrame(id)
     w = canvas.clientWidth
     h = canvas.clientHeight
+    if (!w || !h) return
     r = Math.min(w * 0.435, h * 0.325, 310)
     const ratio = Math.min(2, devicePixelRatio, Math.sqrt(6500000 / (w * h)))
     sheet.width = canvas.width = w * ratio

@@ -4,7 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   base: '/ring-resonance/',
-  build: { assetsInlineLimit: 32000 },
+  // Include all parser modules up front so even the selected codec stays private.
+  build: { assetsInlineLimit: 32000, rolldownOptions: { output: { codeSplitting: false } } },
   plugins: [
     react(),
     tailwindcss(),

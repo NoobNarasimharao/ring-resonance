@@ -1,5 +1,5 @@
 export class Ball {
-  x = 158
+  x = 0
   y = 0
   vx = 274
   vy = -235

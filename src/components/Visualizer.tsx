@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, SlidersHorizontal } from 'lucide-react'
 import { PlaybackControls } from './PlaybackControls'
 import { CanvasRenderer } from '../rendering/CanvasRenderer'
-import type { AudioEngine } from '../audio/AudioEngine'
+import type { Cover } from '../audio/Artwork'
+import type { AudioEngine, Track } from '../audio/AudioEngine'
 import type { Settings, Clip } from '../types'
 
 type Props = {
   engine: AudioEngine
+  track: Track
+  cover?: Cover
+  home: () => void
+  update: (s: Settings) => void
   s: Settings
   clip: Clip
   done: () => void
@@ -39,7 +44,7 @@ export function Visualizer(props: Props) {
       last = performance.now(),
       display = -1,
       dirty = true
-    let previous: Settings | undefined
+    let previous: Settings | undefined, oldCover: Cover | undefined
     const observer = new ResizeObserver(() => {
       dirty = true
     })
@@ -54,18 +59,31 @@ export function Visualizer(props: Props) {
     }
     document.addEventListener('visibilitychange', onVisibility)
     function animate(now: number) {
-      const { s, done, renderError } = current.current
+      const { s, done, renderError, track, cover } = current.current
       try {
-        const scene = (renderer.current ??= new CanvasRenderer(canvas.current!, s))
+        const scene = (renderer.current ??= new CanvasRenderer(
+          canvas.current!,
+          s,
+          clip.length,
+          track.title,
+        ))
         const elapsed = display < 0 ? 0 : engine.elapsed
         const dt = Math.max(0, Math.min(0.12, (now - last) / 1000))
         last = now
-        if (engine.playing || elapsed >= clip.length || dirty || previous !== s) {
+        if (engine.playing || elapsed >= clip.length || dirty || previous !== s || oldCover !== cover) {
           dirty = false
           previous = s
-          const complete = scene.draw(elapsed, clip.length, engine.analyzer!.read(s.reactivity), s, dt)
-          canvas.current!.dataset.counter = String(scene.counter)
-          engine.filter!.set(scene.clarity, s.filter)
+          oldCover = cover
+          const complete = scene.draw(
+            elapsed,
+            clip.length,
+            engine.analyzer!.read(s.reactivity),
+            s,
+            dt,
+            cover,
+          )
+          canvas.current!.dataset.remaining = String(scene.remaining)
+          engine.follow(scene.gain)
           if (complete) {
             done()
             return
@@ -93,7 +111,7 @@ export function Visualizer(props: Props) {
   function toggle() {
     if (engine.playing) engine.pause()
     else if (engine.elapsed >= clip.length) restart()
-    else engine.play(clip, false, renderer.current?.clarity, s.filter, fail)
+    else engine.play(clip, false, renderer.current?.gain ?? s.startVolume, fail)
     setPlaying(engine.playing)
   }
   useEffect(() => {
@@ -133,17 +151,23 @@ export function Visualizer(props: Props) {
       {!hidden && (
         <>
           <header>
-            <button className="secondary" onClick={back}>
-              <ArrowLeft />
-              Change Segment
-            </button>
+            <div className="row gap-2">
+              <button className="secondary" onClick={back}>
+                <ArrowLeft />
+                Change Segment
+              </button>
+              <button className="secondary" onClick={props.home}>
+                Change Song
+              </button>
+            </div>
             <button className="secondary" onClick={settings}>
               <SlidersHorizontal />
               Settings
             </button>
           </header>
           <PlaybackControls
-            engine={engine}
+            volume={s.master}
+            adjust={(value) => props.update({ ...s, master: value })}
             time={time}
             playing={playing}
             duration={clip.length}

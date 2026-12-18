@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SlidersHorizontal, RotateCcw, X, Music2, Scissors } from 'lucide-react'
+import { coverFrom, type Cover } from './audio/Artwork'
+import { ArtControl, SongCard, Backdrop } from './components/SongCard'
 import { AudioEngine, type Track } from './audio/AudioEngine'
 import mark from './mark.svg?inline'
 import { segment, type Settings } from './types'
@@ -19,13 +21,46 @@ export default function App() {
   const [open, setOpen] = useState(false)
   const [track, setTrack] = useState<Track>()
   const [clip, edit] = useState(segment(30))
+  const [custom, setCustom] = useState<Cover>()
+  const [artBusy, setArtBusy] = useState(false)
+  const [artError, setArtError] = useState('')
+  const version = useRef(0)
+  const cover = custom ?? track?.cover
   const [run, setRun] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => () => engine.dispose(), [engine])
+  useEffect(() => engine.setVolume(s.master), [engine, s.master])
+  async function changeArt(file?: File) {
+    const id = ++version.current
+    setArtError('')
+    if (!file) {
+      setCustom(undefined)
+      setArtBusy(false)
+      return
+    }
+    setArtBusy(true)
+    try {
+      const art = await coverFrom(file)
+      if (id === version.current) setCustom(art)
+    } catch {
+      if (id === version.current) setArtError('Try a supported image under 20 MB.')
+    } finally {
+      if (id === version.current) setArtBusy(false)
+    }
+  }
+  const artControl = (
+    <ArtControl
+      hasOriginal={!!track?.cover}
+      custom={!!custom}
+      error={artError}
+      busy={artBusy}
+      change={changeArt}
+    />
+  )
   const update = (value: Settings) => {
     setSettings(value)
     try {
-      localStorage.setItem('ring-settings', JSON.stringify(value))
+      localStorage.setItem('ring-escape-v2', JSON.stringify(value))
     } catch {
       /* Session only */
     }
@@ -36,6 +71,10 @@ export default function App() {
       if (next === 'home') {
         engine.release()
         setTrack(undefined)
+        version.current++
+        setCustom(undefined)
+        setArtBusy(false)
+        setArtError('')
       }
       if (next !== 'play' && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
       setScreen(next)
@@ -64,7 +103,7 @@ export default function App() {
   }
   function start() {
     engine.reset()
-    engine.play(clip, false, 0, s.filter, fail)
+    engine.play(clip, false, s.startVolume, fail)
     setRun((v) => v + 1)
     setScreen('play')
     setError('')
@@ -98,11 +137,15 @@ export default function App() {
           e.target.value = ''
         }}
       />
-      {screen !== 'play' && <Artwork reduced={s.reduced} />}
+      {screen === 'home' ? (
+        <Artwork reduced={s.reduced} />
+      ) : (
+        screen !== 'play' && <Backdrop s={s} cover={cover} />
+      )}
       <header style={{ display: screen === 'play' ? 'none' : undefined }}>
         <button className="brand" onClick={home} disabled={busy}>
           <img src={mark} width="36" alt="" />
-          Ring Resonance
+          Ring Escape
         </button>
         <button className="secondary" onClick={settings}>
           <SlidersHorizontal />
@@ -113,12 +156,14 @@ export default function App() {
         <AudioUploader choose={() => input.current?.click()} busy={busy} drag={drag} />
       )}
       {screen === 'select' && track && (
-        <WaveformSelector {...{ engine, track, clip, edit, start, fail }} back={home} />
+        <WaveformSelector {...{ engine, track, clip, edit, start, fail }} back={home}>
+          <SongCard {...{ s, update, track, cover }}>{artControl}</SongCard>
+        </WaveformSelector>
       )}
-      {screen === 'play' && (
+      {screen === 'play' && track && (
         <Visualizer
           key={run}
-          {...{ engine, clip, s, back, settings, fail }}
+          {...{ engine, clip, s, back, settings, fail, track, cover, update, home }}
           restart={start}
           done={() => navigate('end')}
           renderError={() => {
@@ -130,8 +175,8 @@ export default function App() {
       {screen === 'end' && (
         <main className="finish enter">
           <div className="eyebrow">Experience complete</div>
-          <h1>Resonance</h1>
-          <p className="truncate">{track?.name}</p>
+          <h1>Ring Escape</h1>
+          <p className="truncate">{track?.title}</p>
           <button className="primary" onClick={start}>
             <RotateCcw />
             Replay
@@ -148,7 +193,11 @@ export default function App() {
           </div>
         </main>
       )}
-      {open && <SettingsPanel {...{ s, update }} close={() => setOpen(false)} />}
+      {open && (
+        <SettingsPanel {...{ s, update }} playing={screen === 'play'} close={() => setOpen(false)}>
+          {track && artControl}
+        </SettingsPanel>
+      )}
       {error && (
         <div className="notice" role="alert">
           {error}

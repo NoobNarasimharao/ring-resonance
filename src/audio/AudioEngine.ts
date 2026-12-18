@@ -1,13 +1,13 @@
 import type { Clip } from '../types'
 import { AudioAnalyzer } from './AudioAnalyzer'
-import { ProgressiveFilter } from './ProgressiveFilter'
+import { readTags } from './Artwork'
 import { peaks } from './WaveformGenerator'
 
 export class AudioEngine {
   private ctx?: AudioContext
   private output?: GainNode
   analyzer?: AudioAnalyzer
-  filter?: ProgressiveFilter
+  private motion?: GainNode
   private buffer?: AudioBuffer
   private source?: AudioBufferSourceNode
   private offset = 0
@@ -29,14 +29,17 @@ export class AudioEngine {
       this.output.gain.value = this.volume
       this.output.connect(ctx.destination)
       this.analyzer = new AudioAnalyzer(ctx)
-      this.filter = new ProgressiveFilter(ctx, this.analyzer.node, this.output)
+      this.motion = ctx.createGain()
+      this.analyzer.node.connect(this.motion).connect(this.output)
     }
     try {
-      const decoded = await ctx.decodeAudioData(await file.arrayBuffer())
+      const bytes = await file.arrayBuffer()
+      const info = await readTags(bytes, file)
+      const decoded = await ctx.decodeAudioData(bytes)
       if (!decoded.length || !Number.isFinite(decoded.duration)) throw Error()
       const waveform = peaks(decoded)
       this.buffer = decoded
-      return { name: file.name, total: decoded.duration, waveform }
+      return { ...info, name: file.name, total: decoded.duration, waveform }
     } catch {
       throw Error('Could not decode this file. Try a smaller song or a browser-supported MP3 or WAV.')
     }
@@ -54,14 +57,18 @@ export class AudioEngine {
     this.volume = value
     if (this.ctx) this.output?.gain.setTargetAtTime(value, this.ctx.currentTime, 0.015)
   }
-  play(clip: Clip, loop = false, progress = 1, intensity = 0, onError?: () => void) {
+  follow(gain: number) {
+    if (this.ctx && this.motion) this.motion.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.035)
+  }
+  play(clip: Clip, loop = false, gain = 1, onError?: () => void) {
     const ctx = this.ctx
     if (!ctx || !this.buffer || !this.analyzer) return
     if (this.playing) this.pause()
     if (this.offset >= clip.length) this.offset = 0
     const source = ctx.createBufferSource()
     const envelope = ctx.createGain()
-    this.filter?.set(progress, intensity, true)
+    this.motion!.gain.cancelScheduledValues(ctx.currentTime)
+    this.motion!.gain.setValueAtTime(gain, ctx.currentTime)
     source.buffer = this.buffer
     source.loop = loop
     source.loopStart = clip.start

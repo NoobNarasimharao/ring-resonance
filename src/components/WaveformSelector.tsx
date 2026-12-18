@@ -1,6 +1,5 @@
 import { useRef, useState, useEffect, type PointerEvent } from 'react'
 import {
-  Music2,
   Play,
   Pause,
   Repeat,
@@ -17,6 +16,7 @@ import { Privacy } from './AudioUploader'
 
 type Props = {
   track: Track
+  children: React.ReactNode
   engine: AudioEngine
   clip: Clip
   edit: (c: Clip) => void
@@ -26,7 +26,7 @@ type Props = {
 }
 type Mode = 'start' | 'end' | 'move' | 'scroll'
 
-export function WaveformSelector({ track, engine, clip, edit, start, back, fail }: Props) {
+export function WaveformSelector({ track, engine, clip, edit, start, back, fail, children }: Props) {
   const { total, waveform } = track
   const [loop, setLoop] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -125,166 +125,163 @@ export function WaveformSelector({ track, engine, clip, edit, start, back, fail 
     if (playing) engine.pause()
     else {
       if (left < 0 || left + width > 100) zoom(Math.min(span, clip.length * 2))
-      engine.play(clip, loop, 1, 0, fail)
+      engine.play(clip, loop, 1, fail)
     }
     setPlaying(engine.playing)
   }
   const short = total < 30
   return (
-    <main className="editor card enter">
-      <button className="link" onClick={back}>
-        <ArrowLeft size={16} />
-        Change Song
-      </button>
-      <h1>Choose your segment</h1>
-      <p className="filename flex items-center gap-2">
-        <Music2 size={17} className="shrink-0" />
-        <span className="truncate">{track.name}</span>
-        <span>·</span>
-        {stamp(total)}
-      </p>
-      <div className="flex items-center justify-between gap-2 mt-5">
-        <strong className="times">
-          {stamp(clip.start, true)} – {stamp(end, true)}
-        </strong>
-        <div className="flex items-center">
-          <button
-            className="icon"
-            disabled={span >= total}
-            aria-label="Zoom out"
-            onClick={() => zoom(span * 1.6)}
-          >
-            <ZoomOut />
-          </button>
-          <button
-            className="icon"
-            disabled={span <= 42}
-            aria-label="Zoom in"
-            onClick={() => zoom(span / 1.6)}
-          >
-            <ZoomIn />
-          </button>
-        </div>
-      </div>
-      <div
-        className="wave"
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerCancel={() => (drag.current = null)}
-        onPointerUp={(e) => {
-          const d = drag.current
-          if (d?.mode === 'scroll' && Math.abs(e.clientX - d.x) < 4) {
-            const t =
-              view + ((e.clientX - e.currentTarget.getBoundingClientRect().left) / d.width) * span
-            change(segment(total, t - clip.length / 2, clip.length), false)
-          }
-          drag.current = null
-        }}
-        onWheel={(e) => setView(clamp(view + (e.deltaX || e.deltaY) * span * 0.001, 0, total - span))}
-      >
-        <canvas ref={canvas} aria-label="Audio waveform" />
-        <div className="window" data-mode="move" style={{ left: left + '%', width: width + '%' }}>
-          {!short && (
-            <>
-              <span data-mode="start" className="handle" />
-              <span data-mode="end" className="handle right" />
-            </>
-          )}
-          <i style={{ left: (cursor / clip.length) * 100 + '%' }} />
-        </div>
-      </div>
-      {total > span && (
-        <input
-          className="scroll"
-          aria-label="Scroll waveform"
-          type="range"
-          min="0"
-          max={total - span}
-          step="any"
-          value={view}
-          onChange={(e) => setView(+e.target.value)}
-        />
-      )}
-      <div className="transport flex items-center justify-between">
-        <span>{stamp(cursor, true)}</span>
-        <div className="flex items-center gap-2">
-          <button
-            className="icon"
-            aria-label="Previous segment"
-            disabled={clip.start <= 0}
-            onClick={() => change(segment(total, clip.start - clip.length, clip.length))}
-          >
-            <SkipBack />
-          </button>
-          <button
-            className="round"
-            aria-label={playing ? 'Pause preview' : 'Play preview'}
-            onClick={preview}
-          >
-            {playing ? <Pause /> : <Play />}
-          </button>
-          <button
-            className="icon"
-            aria-label="Next segment"
-            disabled={end >= total}
-            onClick={() => change(segment(total, end, clip.length))}
-          >
-            <SkipForward />
-          </button>
-        </div>
-        <button
-          className="icon"
-          aria-label="Loop preview"
-          aria-pressed={loop}
-          onClick={() => {
-            if (playing) {
-              engine.pause()
-              engine.play(clip, !loop, 1, 0, fail)
-            }
-            setLoop(!loop)
-          }}
-        >
-          <Repeat />
+    <main className="studio enter">
+      {children}
+      <section className="editor card">
+        <button className="link" onClick={back}>
+          <ArrowLeft size={16} />
+          Change Song
         </button>
-      </div>
-      {short ? (
-        <p className="note">
-          This song is shorter than 30 seconds. The full {total.toFixed(1)} seconds will play.
-        </p>
-      ) : (
-        <>
-          <label className="row">
-            Clip duration <b>{+clip.length.toFixed(2)} s</b>
-          </label>
-          <input
-            type="range"
-            aria-label="Clip duration"
-            min={30}
-            max={Math.min(40, total)}
-            step={1}
-            value={clip.length}
-            onChange={(e) => change(segment(total, clip.start, +e.target.value))}
-          />
-          <div className="row text-xs text-violet-200/70">
-            <span>30 s</span>
-            <span>{+Math.min(40, total).toFixed(1)} s</span>
+        <h1>Choose your segment</h1>
+        <div className="flex items-center justify-between gap-2 mt-5">
+          <strong className="times">
+            {stamp(clip.start, true)} – {stamp(end, true)}
+          </strong>
+          <div className="flex items-center">
+            <button
+              className="icon"
+              disabled={span >= total}
+              aria-label="Zoom out"
+              onClick={() => zoom(span * 1.6)}
+            >
+              <ZoomOut />
+            </button>
+            <button
+              className="icon"
+              disabled={span <= 42}
+              aria-label="Zoom in"
+              onClick={() => zoom(span / 1.6)}
+            >
+              <ZoomIn />
+            </button>
           </div>
+        </div>
+        <div
+          className="wave"
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerCancel={() => (drag.current = null)}
+          onPointerUp={(e) => {
+            const d = drag.current
+            if (d?.mode === 'scroll' && Math.abs(e.clientX - d.x) < 4) {
+              const t =
+                view + ((e.clientX - e.currentTarget.getBoundingClientRect().left) / d.width) * span
+              change(segment(total, t - clip.length / 2, clip.length), false)
+            }
+            drag.current = null
+          }}
+          onWheel={(e) => setView(clamp(view + (e.deltaX || e.deltaY) * span * 0.001, 0, total - span))}
+        >
+          <canvas ref={canvas} aria-label="Audio waveform" />
+          <div className="window" data-mode="move" style={{ left: left + '%', width: width + '%' }}>
+            {!short && (
+              <>
+                <span data-mode="start" className="handle" />
+                <span data-mode="end" className="handle right" />
+              </>
+            )}
+            <i style={{ left: (cursor / clip.length) * 100 + '%' }} />
+          </div>
+        </div>
+        {total > span && (
           <input
-            className="sr-only focus:not-sr-only"
+            className="scroll"
+            aria-label="Scroll waveform"
             type="range"
-            aria-label="Segment start"
-            min={0}
-            max={total - clip.length}
-            step={0.1}
-            value={clip.start}
-            onChange={(e) => change(segment(total, +e.target.value, clip.length))}
+            min="0"
+            max={total - span}
+            step="any"
+            value={view}
+            onChange={(e) => setView(+e.target.value)}
           />
-        </>
-      )}
-      <button className="primary" onClick={start}>
-        Start Experience <ArrowRight />
-      </button>
-      <Privacy />
+        )}
+        <div className="transport flex items-center justify-between">
+          <span>{stamp(cursor, true)}</span>
+          <div className="flex items-center gap-2">
+            <button
+              className="icon"
+              aria-label="Previous segment"
+              disabled={clip.start <= 0}
+              onClick={() => change(segment(total, clip.start - clip.length, clip.length))}
+            >
+              <SkipBack />
+            </button>
+            <button
+              className="round"
+              aria-label={playing ? 'Pause preview' : 'Play preview'}
+              onClick={preview}
+            >
+              {playing ? <Pause /> : <Play />}
+            </button>
+            <button
+              className="icon"
+              aria-label="Next segment"
+              disabled={end >= total}
+              onClick={() => change(segment(total, end, clip.length))}
+            >
+              <SkipForward />
+            </button>
+          </div>
+          <button
+            className="icon"
+            aria-label="Loop preview"
+            aria-pressed={loop}
+            onClick={() => {
+              if (playing) {
+                engine.pause()
+                engine.play(clip, !loop, 1, fail)
+              }
+              setLoop(!loop)
+            }}
+          >
+            <Repeat />
+          </button>
+        </div>
+        {short ? (
+          <p className="note">
+            This song is shorter than 30 seconds. The full {total.toFixed(1)} seconds will play.
+          </p>
+        ) : (
+          <>
+            <label className="row">
+              Clip duration <b>{+clip.length.toFixed(2)} s</b>
+            </label>
+            <input
+              type="range"
+              aria-label="Clip duration"
+              min={30}
+              max={Math.min(40, total)}
+              step={1}
+              value={clip.length}
+              onChange={(e) => change(segment(total, clip.start, +e.target.value))}
+            />
+            <div className="row text-xs text-violet-200/70">
+              <span>30 s</span>
+              <span>{+Math.min(40, total).toFixed(1)} s</span>
+            </div>
+            <input
+              className="sr-only focus:not-sr-only"
+              type="range"
+              aria-label="Segment start"
+              min={0}
+              max={total - clip.length}
+              step={0.1}
+              value={clip.start}
+              onChange={(e) => change(segment(total, +e.target.value, clip.length))}
+            />
+          </>
+        )}
+        <button className="primary" onClick={start}>
+          Start Visualization <ArrowRight />
+        </button>
+        <Privacy />
+      </section>
     </main>
   )
 }

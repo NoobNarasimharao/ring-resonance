@@ -32,8 +32,8 @@ export function AudioUploader({
             <i key={i} style={{ height: h + 'px' }} />
           ))}
         </div>
-        <h1>Ring Resonance</h1>
-        <p className="subtitle">Interactive music visualizer</p>
+        <h1>Ring Escape</h1>
+        <p className="subtitle">Escape the rings. Release the music.</p>
         <button className="primary" onClick={choose} disabled={busy}>
           {busy ? <LoaderCircle className="animate-spin" /> : <Upload />}
           {busy ? 'Decoding…' : 'Select Song'}

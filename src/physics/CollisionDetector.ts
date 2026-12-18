@@ -11,13 +11,6 @@ function reflect(b: Ball, nx: number, ny: number, depth: number, surface = 0) {
   return true
 }
 
-export function wall(b: Ball, r: number, outer = false) {
-  const d = Math.hypot(b.x, b.y)
-  const sign = outer ? -1 : 1
-  const depth = b.radius + (r - d) * sign
-  return depth > 0 && reflect(b, (sign * b.x) / d, (sign * b.y) / d, depth)
-}
-
 // Closest point on the arc centerline. Inside the opening this is a moving,
 // round end cap. Reflect in its rest frame, then return to world space.
 export function collide(b: Ball, ring: Ring, gap: number, omega: number) {
@@ -35,7 +28,7 @@ export function collide(b: Ball, ring: Ring, gap: number, omega: number) {
     y = Math.sin(tip) * ring.radius
   const distance = Math.hypot(b.x - x, b.y - y)
   if (distance >= clearance) return false
-  const nx = distance ? (b.x - x) / distance : Math.cos(tip) * ring.side
-  const ny = distance ? (b.y - y) / distance : Math.sin(tip) * ring.side
+  const nx = distance ? (b.x - x) / distance : Math.cos(tip) * -1
+  const ny = distance ? (b.y - y) / distance : Math.sin(tip) * -1
   return reflect(b, nx, ny, clearance - distance, omega * (x * ny - y * nx))
 }

@@ -1,43 +1,86 @@
-import { useEffect, useRef } from 'react'
+import { useRef, useEffect, type ReactNode } from 'react'
 import { RotateCcw, X } from 'lucide-react'
-import { defaults, type Settings } from '../types'
-const ranges = [
-  ['counter', 'Initial counter', 100, 9000, 100],
-  ['rings', 'Number of rings', 3, 9, 1],
-  ['rotation', 'Rotation speed', 0.2, 2, 0.1],
-  ['gap', 'Gap size', 24, 140, 1],
-  ['speed', 'Ball speed', 0.4, 2, 0.1],
+import { defaults, clamp, type Settings } from '../types'
+
+const sliders = [
+  ['rings', 'Number of rings', 3, 3000, 1],
+  ['thickness', 'Ring thickness', 2, 8, 1],
+  ['spacing', 'Ring spacing', 33, 43, 1],
+  ['radius', 'Ball size', 4, 9, 1],
+  ['gap', 'Gap angle', 34, 92, 1],
+  ['rotation', 'Ring rotation speed', 0.4, 1.8, 0.1],
+  ['speed', 'Ball speed', 0.6, 1.6, 0.1],
+  ['glow', 'Ball glow', 0, 2, 0.1],
+  ['trail', 'Trail length', 8, 72, 1],
   ['particles', 'Particle intensity', 0, 1.5, 0.1],
-  ['glow', 'Glow intensity', 0, 2, 0.1],
   ['reactivity', 'Audio reactivity', 0, 2, 0.1],
-  ['filter', 'Audio filter intensity', 0, 1, 0.05],
+  ['startVolume', 'Starting audio volume', 0, 0.65, 0.01],
+  ['curve', 'Volume progression curve', 0.6, 2.5, 0.05],
+  ['master', 'Master volume', 0, 1, 0.01],
+  ['blur', 'Background blur', 8, 70, 1],
 ] as const
-const qualities = ['Low', 'Medium', 'High', 'Ultra']
+const options = {
+  quality: ['Low', 'Medium', 'High', 'Ultra'],
+  overlay: ['Remaining rings', 'Progress', 'Song title', 'Artwork', 'None'],
+  mode: ['Artwork Blur', 'Glossy Color', 'Solid Gradient'],
+}
+const toggles = {
+  border: 'Glossy artwork border',
+  textured: 'Textured rings',
+  reduced: 'Reduced motion',
+}
+const keys = <T extends object>(o: T) => Object.keys(o) as (keyof T)[]
+const colors = { neon: 'Ring color', primary: 'Primary color', secondary: 'Secondary color' }
 export function initialSettings() {
-  const value = { ...defaults, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches }
+  const s = { ...defaults, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches }
   try {
-    const saved = JSON.parse(localStorage.getItem('ring-settings') || '{}')
-    for (const [key, , min, max] of ranges) {
-      if (Number.isFinite(saved[key]) && saved[key] >= min && saved[key] <= max)
-        value[key] = key === 'rings' ? Math.round(saved[key]) : saved[key]
-    }
-    for (const key of ['neon', 'background'] as const)
-      if (/^#[0-9a-f]{6}$/i.test(saved[key])) value[key] = saved[key]
-    if (qualities.includes(saved.quality)) value.quality = saved.quality
-    if (typeof saved.reduced === 'boolean') value.reduced = saved.reduced
+    const v = JSON.parse(localStorage.getItem('ring-escape-v2') || '{}')
+    for (const [k, , lo, hi, step] of sliders)
+      if (Number.isFinite(v[k])) s[k] = clamp(step === 1 ? Math.round(v[k]) : v[k], lo, hi)
+    for (const k of keys(options)) if (options[k].includes(v[k])) s[k] = v[k]
+    for (const k of keys(colors)) if (/^#[a-f0-9]{6}$/i.test(v[k])) s[k] = v[k]
+    for (const k of keys(toggles)) if (typeof v[k] === 'boolean') s[k] = v[k]
   } catch {
-    /* Storage can be disabled. */
+    /* Private browsing may restrict storage. */
   }
-  return value
+  return s
+}
+export function BackgroundOptions({ s, update }: { s: Settings; update: (s: Settings) => void }) {
+  return (
+    <div className="mode-options">
+      <label className="row">
+        Background mode
+        <select value={s.mode} onChange={(e) => update({ ...s, mode: e.target.value })}>
+          {options.mode.map((v) => (
+            <option key={v}>{v}</option>
+          ))}
+        </select>
+      </label>
+      {s.mode === 'Solid Gradient' && (
+        <div className="row">
+          {(['primary', 'secondary'] as const).map((k) => (
+            <label className="row gap-2" key={k}>
+              {colors[k]}
+              <input type="color" value={s[k]} onChange={(e) => update({ ...s, [k]: e.target.value })} />
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 export function SettingsPanel({
   s,
   update,
   close,
+  children,
+  playing,
 }: {
   s: Settings
-  update: (value: Settings) => void
+  update: (s: Settings) => void
   close: () => void
+  children?: ReactNode
+  playing: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -46,78 +89,94 @@ export function SettingsPanel({
   return (
     <dialog
       className="settings"
+      aria-label="Settings"
       ref={dialog}
       onCancel={close}
       onClick={(e) => {
         if (e.target === dialog.current) close()
       }}
-      aria-label="Settings"
     >
       <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="row">
           <h2>Settings</h2>
           <button className="icon" aria-label="Close settings" onClick={close}>
             <X />
           </button>
         </div>
-        {ranges.map(([key, label, min, max, step]) => (
-          <label key={key}>
-            <span className="flex justify-between">
+        {children}
+        <BackgroundOptions s={s} update={update} />
+        {(['overlay', 'quality'] as const).map((k) => (
+          <label className="row" key={k}>
+            {k === 'overlay' ? 'Central overlay' : 'Graphics quality'}
+            <select value={s[k]} onChange={(e) => update({ ...s, [k]: e.target.value })}>
+              {options[k].map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label className="row">
+          Ring color
+          <input type="color" value={s.neon} onChange={(e) => update({ ...s, neon: e.target.value })} />
+        </label>
+        {keys(toggles).map((k) => (
+          <label key={k} className="row">
+            {toggles[k]}
+            <input
+              type="checkbox"
+              checked={s[k]}
+              onChange={(e) => update({ ...s, [k]: e.target.checked })}
+            />
+          </label>
+        ))}
+        {playing && (
+          <p className="note">Ring count, thickness, spacing and ball size take effect on restart.</p>
+        )}
+        <p className="note">
+          At 10 or more rings, thickness and spacing set the depth of the packed layers. The edges touch.
+        </p>
+        {sliders.map(([k, label, min, max, step]) => (
+          <div key={k}>
+            <span className="row">
               {label}
-              <b>
-                {s[key]}
-                {key === 'gap' ? '°' : ''}
-              </b>
+              {k === 'rings' ? (
+                <input
+                  type="number"
+                  aria-label="Exact ring count"
+                  key={s.rings}
+                  min={min}
+                  max={max}
+                  defaultValue={s.rings}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur()
+                  }}
+                  onBlur={(e) => {
+                    const n = clamp(Math.round(+e.target.value), min, max)
+                    e.target.value = String(n)
+                    update({ ...s, rings: n })
+                  }}
+                />
+              ) : (
+                <b>
+                  {k === 'master' || k === 'startVolume' ? Math.round(s[k] * 100) + '%' : s[k]}
+                  {k === 'gap' ? '°' : ''}
+                </b>
+              )}
             </span>
             <input
+              aria-label={label}
               type="range"
               min={min}
               max={max}
               step={step}
-              value={s[key]}
-              onChange={(e) => update({ ...s, [key]: +e.target.value })}
+              value={s[k]}
+              onChange={(e) => update({ ...s, [k]: +e.target.value })}
             />
-          </label>
+          </div>
         ))}
-        <label className="row">
-          Muffled intro
-          <input
-            type="checkbox"
-            checked={s.filter > 0}
-            onChange={(e) => update({ ...s, filter: e.target.checked ? 1 : 0 })}
-          />
-        </label>
-        <label className="row">
-          Background color
-          <input
-            type="color"
-            value={s.background}
-            onChange={(e) => update({ ...s, background: e.target.value })}
-          />
-        </label>
-        <label className="row">
-          Primary neon color
-          <input type="color" value={s.neon} onChange={(e) => update({ ...s, neon: e.target.value })} />
-        </label>
-        <label className="row">
-          Reduced motion
-          <input
-            type="checkbox"
-            checked={s.reduced}
-            onChange={(e) => update({ ...s, reduced: e.target.checked })}
-          />
-        </label>
-        <label className="row">
-          Graphics quality
-          <select value={s.quality} onChange={(e) => update({ ...s, quality: e.target.value })}>
-            {qualities.map((q) => (
-              <option key={q}>{q}</option>
-            ))}
-          </select>
-        </label>
         <button className="secondary justify-center" onClick={() => update(defaults)}>
-          <RotateCcw size={16} />
-          Reset to Reference Style
+          <RotateCcw />
+          Reset to Defaults
         </button>
       </section>
     </dialog>

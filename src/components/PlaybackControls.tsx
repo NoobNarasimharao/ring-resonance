@@ -1,10 +1,9 @@
-import { useState } from 'react'
 import { EyeOff, Maximize, Minimize, Play, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react'
-import type { AudioEngine } from '../audio/AudioEngine'
 import { stamp } from '../types'
 
 type Props = {
-  engine: AudioEngine
+  volume: number
+  adjust: (value: number) => void
   time: number
   duration: number
   playing: boolean
@@ -15,7 +14,8 @@ type Props = {
   fullscreen: () => void
 }
 export function PlaybackControls({
-  engine,
+  volume,
+  adjust,
   time,
   duration,
   playing,
@@ -25,11 +25,6 @@ export function PlaybackControls({
   full,
   fullscreen,
 }: Props) {
-  const [volume, setVolume] = useState(engine.volume)
-  const adjust = (n: number) => {
-    setVolume(n)
-    engine.setVolume(n)
-  }
   return (
     <div className="playback enter">
       <button className="icon" aria-label="Restart" onClick={restart}>
